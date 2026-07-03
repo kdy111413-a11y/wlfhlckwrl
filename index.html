@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>15x15 무한 랜덤 테마 지뢰찾기</title>
+    <style>
+        :root {
+            --bg-color: #f0f2f5;
+            --board-color: #ccc;
+            --cell-color: #e0e0e0;
+        }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: 'Malgun Gothic', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            background-color: var(--bg-color);
+            transition: background-color 0.5s ease;
+        }
+        h1 { color: #333; margin-top: 10px; margin-bottom: 15px; }
+        #scoreboard {
+            display: flex;
+            gap: 20px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-bottom: 15px;
+            background: white;
+            padding: 10px 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        #board {
+            display: grid;
+            grid-template-rows: repeat(15, 32px);
+            grid-template-columns: repeat(15, 32px);
+            gap: 2px;
+            width: 514px;
+            height: 514px;
+            background-color: var(--board-color);
+            padding: 5px;
+            border-radius: 5px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+            transition: background-color 0.5s;
+        }
+        .cell {
+            width: 32px;
+            height: 32px;
+            background-color: var(--cell-color);
+            border: 1px solid rgba(255,255,255,0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            cursor: pointer;
+            user-select: none;
+            font-size: 1rem;
+        }
+        .cell:hover { filter: brightness(95%); }
+        .cell.revealed { background-color: #ffffff !important; cursor: default; }
+        
+        .c1 { color: #1a73e8; }
+        .c2 { color: #34a853; }
+        .c3 { color: #ea4335; }
+        .c4 { color: #a142f4; }
+        .c5 { color: #ff6d01; }
+        .c6 { color: #00b0ff; }
+        .cell.flag { background-color: #ffd700 !important; color: black !important; }
+    </style>
+</head>
+<body>
+
+    <h1 id="game-title">🎲 15x15 지뢰찾기</h1>
+    
+    <div id="scoreboard">
+        <div>라운드 진행도: <span id="score">0</span> / <span id="nextCut">15</span> 점</div>
+        <div>현재 라운드: <span id="round">1</span></div>
+        <div>🏆 최고 라운드: <span id="highRound">1</span></div>
+    </div>
+
+    <div id="board"></div>
+
+    <script>
+        const mineEmojis = ["💣", "🌵", "⚓", "🔥", "💀", "👻", "👾", "⚡", "🦂", "🕸️", "💥", "🍄"];
+        const titleModifiers = ["심해의", "우주의", "공포의", "황금빛", "마그마", "독액의", "네온 사인", "얼어붙은", "바람의", "고대의", "초자연적"];
+
+        let currentTheme = {};
+        const mineConfig = { 1: 35, 2: 40, 3: 45, 4: 52 }; 
+        const rows = 15; 
+        const cols = 15; 
+        let mines;
+
+        let score = 0;
+        let round = 1;
+        let currentRoundScore = 0; 
+        let roundTargetScore = 15; 
+        let highRound = localStorage.getItem('mineHighRound') || 1;
+        
+        let boardData = [];
+        let gameOver = false;
+        let isFirstClick = true;
+
+        const titleEl = document.getElementById('game-title');
+        const boardEl = document.getElementById('board');
+        const scoreEl = document.getElementById('score');
+        const nextCutEl = document.getElementById('nextCut');
+        const roundEl = document.getElementById('round');
+        const highRoundEl = document.getElementById('highRound');
+
+        highRoundEl.textContent = highRound;
+
+        function generateRandomTheme() {
+            const baseHue = Math.floor(Math.random() * 360);
+            currentTheme = {
+                title: `✨ 라운드 ${round} : [${titleModifiers[Math.floor(Math.random() * titleModifiers.length)]} 구역]`,
+                bg: `hsl(${baseHue}, 30%, 93%)`,
+                boardBg: `hsl(${baseHue}, 40%, 75%)`,
+                cellDefault: `hsl(${baseHue}, 45%, 85%)`,
+                mineIcon: mineEmojis[Math.floor(Math.random() * mineEmojis.length)],
+                mineBg: `hsl(${(baseHue + 180) % 360}, 70%, 65%)`
+            };
+        }
+
+        function applyThemeStyles() {
+            document.documentElement.style.setProperty('--bg-color', currentTheme.bg);
+            document.documentElement.style.setProperty('--board-color', currentTheme.boardBg);
+            document.documentElement.style.setProperty('--cell-color', currentTheme.cellDefault);
+            titleEl.textContent = currentTheme.title;
+        }
+
+        function initGame() {
+            gameOver = false;
+            isFirstClick = true;
+            boardEl.innerHTML = ''; 
+            
+            mines = mineConfig[round] || mineConfig[4];
+
+            boardData = [];
+            for (let r = 0; r < rows; r++) {
+                boardData[r] = [];
+                for (let c = 0; c < cols; c++) {
+                    boardData[r][c] = {
+                        isMine: false,
+                        isRevealed: false,
+                        isFlagged: false,
+                        count: 0
+                    };
+                }
+            }
+
+            generateRandomTheme();
+            applyThemeStyles();
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const cell = document.createElement('div');
+                    cell.classList.add('cell');
+                    cell.id = `cell-${r}-${c}`;
+
+                    cell.addEventListener('click', () => handleCellClick(r, c));
+                    cell.addEventListener('contextmenu', (e) => {
+                        e.preventDefault();
+                        toggleFlag(r, c);
+                    });
+
+                    boardEl.appendChild(cell);
+                }
+            }
+            
+            roundEl.textContent = round;
+            scoreEl.textContent = currentRoundScore;
+            nextCutEl.textContent = roundTargetScore;
+        }
+
+        function generateMinesAndSafeZone(startRow, startCol) {
+            const safeZoneSet = new Set();
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    const nr = startRow + dr;
+                    const nc = startCol + dc;
+                    if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+                        safeZoneSet.add(`${nr},${nc}`);
+                    }
+                }
+            }
+
+            let minesPlaced = 0;
+            while (minesPlaced < mines) {
+                let r = Math.floor(Math.random() * rows);
+                let c = Math.floor(Math.random() * cols);
+                if (safeZoneSet.has(`${r},${c}`)) continue;
+
+                if (!boardData[r][c].isMine) {
+                    boardData[r][c].isMine = true;
+                    minesPlaced++;
+                }
+            }
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    if (boardData[r][c].isMine) continue;
+                    let count = 0;
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            if (r + dr >= 0 && r + dr < rows && c + dc >= 0 && c + dc < cols) {
+                                if (boardData[r + dr][c + dc].isMine) count++;
+                            }
+                        }
+                    }
+                    boardData[r][c].count = count;
+                }
+            }
+
+            revealPureMinesweeper(startRow, startCol);
+        }
+
+        function handleCellClick(r, c) {
+            if (gameOver || boardData[r][c].isRevealed || boardData[r][c].isFlagged) return;
+            
+            if (isFirstClick) {
+                isFirstClick = false;
+                generateMinesAndSafeZone(r, c);
+                return;
+            }
+            
+            if (boardData[r][c].isMine) {
+                openCellVisual(r, c);
+                endGame(false);
+                return;
+            }
+
+            currentRoundScore += 1; 
+            scoreEl.textContent = currentRoundScore;
+
+            revealPureMinesweeper(r, c);
+            checkRoundUp();
+        }
+
+        function revealPureMinesweeper(startR, startC) {
+            const queue = [{r: startR, c: startC}];
+            const visited = new Set([`${startR},${startC}`]);
+
+            while (queue.length > 0) {
+                const curr = queue.shift();
+                
+                openCellVisual(curr.r, curr.c);
+
+                if (boardData[curr.r][curr.c].count === 0) {
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            if (dr === 0 && dc === 0) continue;
+
+                            const nr = curr.r + dr;
+                            const nc = curr.c + dc;
+                            const key = `${nr},${nc}`;
+
+                            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+                                if (!visited.has(key) && !boardData[nr][nc].isRevealed && !boardData[nr][nc].isFlagged && !boardData[nr][nc].isMine) {
+                                    visited.add(key);
+                                    queue.push({r: nr, c: nc});
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function openCellVisual(r, c) {
+            const cellEl = document.getElementById(`cell-${r}-${c}`);
+            if (!cellEl) return;
+
+            boardData[r][c].isRevealed = true;
+            cellEl.classList.add('revealed');
+
+            if (boardData[r][c].isMine) {
+                cellEl.style.backgroundColor = currentTheme.mineBg;
+                cellEl.textContent = currentTheme.mineIcon;
+            } else if (boardData[r][c].count > 0) {
+                cellEl.textContent = boardData[r][c].count;
+                cellEl.className = 'cell revealed'; 
+                cellEl.classList.add(`c${boardData[r][c].count}`);
+            } else {
+                cellEl.textContent = '';
+            }
+        }
+
+        function checkRoundUp() {
+            let totalOpened = 0;
+            for(let r=0; r<rows; r++) {
+                for(let c=0; c<cols; c++) {
+                    if(boardData[r][c].isRevealed && !boardData[r][c].isMine) totalOpened++;
+                }
+            }
+
+            const targetSafeCells = (rows * cols) - mines;
+
+            if (totalOpened === targetSafeCells) {
+                round++;
+                currentRoundScore = 0;
+                roundTargetScore = Math.floor(roundTargetScore * 1.3);
+                
+                alert(`🎯 완벽한 올클리어(All Clear)! \n점수를 다 채우지 못했어도 실력이 검증되어 라운드를 강제 돌파합니다!\n\n▶ 다음 단계: 라운드 ${round}\n🎯 목표 점수: ${roundTargetScore}점`);
+                initGame();
+                return;
+            }
+
+            if (currentRoundScore >= roundTargetScore) {
+                const clearRound = round;
+                round++;
+                currentRoundScore = 0;        
+                roundTargetScore = Math.floor(roundTargetScore * 1.3); 
+                
+                alert(`🎉 라운드 ${clearRound} 목표 점수 달성! \n\n▶ 다음 단계: 라운드 ${round}\n🎯 목표 점수: ${roundTargetScore}점\n지뢰가 재배치됩니다!`);
+                initGame();
+                return;
+            }
+        }
+
+        function toggleFlag(r, c) {
+            if (gameOver || boardData[r][c].isRevealed) return;
+            const cellEl = document.getElementById(`cell-${r}-${c}`);
+            if (!cellEl) return;
+
+            boardData[r][c].isFlagged = !boardData[r][c].isFlagged;
+            if (boardData[r][c].isFlagged) {
+                cellEl.classList.add('flag');
+                cellEl.textContent = '🚩';
+            } else {
+                cellEl.classList.remove('flag');
+                cellEl.textContent = '';
+            }
+        }
+
+        function endGame(isWin) {
+            gameOver = true;
+            
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    if (boardData[r][c].isMine) {
+                        const cellEl = document.getElementById(`cell-${r}-${c}`);
+                        if (cellEl) {
+                            cellEl.style.backgroundColor = currentTheme.mineBg;
+                            cellEl.textContent = currentTheme.mineIcon;
+                        }
+                    }
+                }
+            }
+
+            if (round > highRound) {
+                highRound = round;
+                localStorage.setItem('mineHighRound', highRound);
+                highRoundEl.textContent = highRound;
+                alert(`💥 게임 오버! 🏆 최고 라운드 갱신 완료: 라운드 ${round}!`);
+            } else {
+                alert(`💥 게임 오버! 최종 성적: 라운드 ${round} (최고 라운드: ${highRound})`);
+            }
+
+            currentRoundScore = 0;
+            roundTargetScore = 15; 
+            round = 1;
+            setTimeout(initGame, 2000);
+        }
+
+        initGame();
+    </script>
+</body>
+</html>
